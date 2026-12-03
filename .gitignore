@@ -1,0 +1,26 @@
+# Directorio local de providers y módulos descargados
+**/.terraform/*
+
+# Archivos de estado (contienen datos sensibles)
+*.tfstate
+*.tfstate.*
+
+# Logs de errores si Terraform crashea
+crash.log
+crash.*.log
+
+# Variables locales / secretos (si subes una plantilla usa terraform.tfvars.example)
+*.tfvars
+*.tfvars.json
+
+# Planes compilados (también contienen estado y variables en texto plano)
+*tfplan*
+
+# Archivos de override locales y configuración del CLI
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+.terraform.lock.hcl
