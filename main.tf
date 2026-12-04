@@ -1,8 +1,9 @@
 module "vpc" {
-  source             = "git::https://github.com/amenpunk/vpc-module.git?ref=v1.0.0"
-  vpc_name           = "lab-vpc"
-  admin_cidr         = var.admin_cidr
-  enable_nat_gateway = var.enable_nat
+  source                = "git::https://github.com/amenpunk/vpc-module.git?ref=v1.0.0"
+  vpc_name              = "lab-vpc"
+  admin_cidr            = var.admin_cidr
+  enable_nat_gateway    = var.enable_nat
+  allowed_ports_private = ["8080"]
 }
 
 
@@ -37,13 +38,20 @@ resource "aws_instance" "public_ec2" {
     Name = "Public EC2"
   }
   user_data = <<-EOF
-        #!/bin/bash
-        dnf install -y nginx
-        systemctl start nginx
-        systemctl enable nginx
-
-        echo "<h1>Nginx funcionando en Amazon Linux 2023</h1>" > /usr/share/nginx/html/index.html
-      EOF
+      #!/bin/bash
+      dnf install -y nginx
+      cat << 'CONF' > /etc/nginx/conf.d/proxy.conf
+      server {
+        listen 80;
+        location / {
+          proxy_pass http://${aws_instance.private_ec2.private_ip}:8080;
+        }
+      }
+      CONF
+      rm -f /etc/nginx/nginx.conf.default
+      sed -i 's/listen       80;/listen       8081;/g' /etc/nginx/nginx.conf
+      systemctl enable --now nginx
+    EOF
 }
 
 resource "aws_instance" "private_ec2" {
@@ -55,4 +63,11 @@ resource "aws_instance" "private_ec2" {
   tags = {
     Name = "Private EC2"
   }
+
+  user_data = <<-EOF
+      #!/bin/bash
+      mkdir -p /opt/app
+      echo "<h1>Respuesta desde EC2 Privada: $(hostname -f)</h1>" > /opt/app/index.html
+      nohup python3 -m http.server 8080 --directory /opt/app > /var/log/app.log 2>&1 &
+    EOF
 }
