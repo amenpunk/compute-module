@@ -26,7 +26,19 @@ resource "aws_key_pair" "lab_key" {
   public_key = file("~/.ssh/lab_ec2.pub")
 }
 
-resource "aws_instance" "public_ec2" {
+resource "aws_ssm_parameter" "ssm_message" {
+  name  = "/terraform/app/greating"
+  type  = "String"
+  value = "temp"
+}
+
+# NOTE: conservado para documentacion unicamente
+# import {
+#   to = aws_ssm_parameter.ssm_message
+#   id = "/terraform/app/greating"
+# }
+
+resource "aws_instance" "web_public" {
   ami                         = data.aws_ami.amazon_linux.id
   instance_type               = "t3.micro"
   subnet_id                   = module.vpc.public_subnet[0]
@@ -36,6 +48,11 @@ resource "aws_instance" "public_ec2" {
   key_name                    = aws_key_pair.lab_key.key_name
   tags = {
     Name = "Public EC2"
+  }
+  lifecycle {
+    replace_triggered_by = [
+      aws_instance.private_ec2
+    ]
   }
   user_data = <<-EOF
       #!/bin/bash
@@ -55,19 +72,25 @@ resource "aws_instance" "public_ec2" {
 }
 
 resource "aws_instance" "private_ec2" {
-  ami                    = data.aws_ami.amazon_linux.id
-  instance_type          = "t3.micro"
-  key_name               = aws_key_pair.lab_key.key_name
-  subnet_id              = module.vpc.private_subnet[0]
-  vpc_security_group_ids = [module.vpc.private_sg]
+  ami                         = data.aws_ami.amazon_linux.id
+  instance_type               = "t3.micro"
+  key_name                    = aws_key_pair.lab_key.key_name
+  subnet_id                   = module.vpc.private_subnet[0]
+  vpc_security_group_ids      = [module.vpc.private_sg]
+  user_data_replace_on_change = true
+  private_ip                  = "10.0.3.10"
   tags = {
     Name = "Private EC2"
   }
-
   user_data = <<-EOF
       #!/bin/bash
       mkdir -p /opt/app
-      echo "<h1>Respuesta desde EC2 Privada: $(hostname -f)</h1>" > /opt/app/index.html
+      echo "<h1>Respuesta desde EC2 Privada: $(hostname -f) ${aws_ssm_parameter.ssm_message.value}</h1>" > /opt/app/index.html
       nohup python3 -m http.server 8080 --directory /opt/app > /var/log/app.log 2>&1 &
     EOF
+}
+
+moved {
+  from = aws_instance.public_ec2
+  to   = aws_instance.web_public
 }

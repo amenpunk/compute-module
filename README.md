@@ -20,14 +20,14 @@ Este repositorio consume el módulo remoto [`vpc-module`](https://github.com/ame
 
 > **Objetivo Certificación:** Dominar el ciclo de vida del estado remoto, la diferencia entre `-migrate-state` y `-reconfigure`, el bloqueo de estado (*state locking*) y la refactorización sin tiempo de caída (*zero-downtime refactoring*).
 
-- [ ] **Bucket S3 para estado remoto:** Crear (o reutilizar) el bucket S3 con **versionado activo** y **cifrado SSE-S3 / KMS** para almacenar el `.tfstate` de este repositorio bajo una `key` dedicada (ej. `compute-project/terraform.tfstate`).
-- [ ] **Configurar `backend "s3"` con bloqueo nativo:** Declarar el bloque `backend "s3"` en `provider.tf` con `encrypt = true` y `use_lockfile = true` (bloqueo nativo en S3 sin tabla DynamoDB adicional; repasar para el examen cómo funcionaba el método clásico con `dynamodb_table`).
-- [ ] **Migración de estado local a remoto:** Ejecutar `terraform init -migrate-state`, comprobar que el objeto existe en S3 y verificar qué ocurre con el `terraform.tfstate` local (diferenciar cuándo usar `-migrate-state` vs `-reconfigure`).
-- [ ] **Inspección y refactorización de estado (CLI + bloques declarativos):**
-  - [ ] Inspeccionar recursos con `terraform state list` y `terraform state show aws_instance.public_ec2`.
-  - [ ] Renombrar un recurso en el código (ej. `aws_instance.public_ec2` ──► `aws_instance.web_public`) agregando un bloque declarativo **`moved {}`** para que `terraform plan` reporte **0 destrucciones**.
-  - [ ] Crear un recurso menor por AWS CLI (ej. un parámetro SSM o bucket secundario) y adoptarlo en Terraform usando el bloque declarativo **`import {}`** (Terraform 1.5+) junto con `terraform plan -generate-config-out=imported.tf`.
-- [ ] **Detección de *Configuration Drift*:** Modificar manualmente un tag en la consola de AWS, detectarlo con `terraform plan -refresh-only` y conciliarlo.
+- [x] **Bucket S3 para estado remoto:** Crear (o reutilizar) el bucket S3 con **versionado activo** y **cifrado SSE-S3 / KMS** para almacenar el `.tfstate` de este repositorio bajo una `key` dedicada (ej. `compute-project/terraform.tfstate`).
+- [x] **Configurar `backend "s3"` con bloqueo nativo:** Declarar el bloque `backend "s3"` en `provider.tf` con `encrypt = true` y `use_lockfile = true` (bloqueo nativo en S3 sin tabla DynamoDB adicional; repasar para el examen cómo funcionaba el método clásico con `dynamodb_table`).
+- [x] **Migración de estado local a remoto:** Ejecutar `terraform init -migrate-state`, comprobar que el objeto existe en S3 y verificar qué ocurre con el `terraform.tfstate` local (diferenciar cuándo usar `-migrate-state` vs `-reconfigure`).
+- [x] **Inspección y refactorización de estado (CLI + bloques declarativos):**
+  - [x] Inspeccionar recursos con `terraform state list` y `terraform state show aws_instance.public_ec2`.
+  - [x] Renombrar un recurso en el código (ej. `aws_instance.public_ec2` ──► `aws_instance.web_public`) agregando un bloque declarativo **`moved {}`** para que `terraform plan` reporte **0 destrucciones**.
+  - [x] Crear un recurso menor por AWS CLI (ej. un parámetro SSM o bucket secundario) y adoptarlo en Terraform usando el bloque declarativo **`import {}`** (Terraform 1.5+) junto con `terraform plan -generate-config-out=imported.tf`.
+- [x] **Detección de *Configuration Drift*:** Modificar manualmente un tag en la consola de AWS, detectarlo con `terraform plan -refresh-only` y conciliarlo.
 
 ---
 

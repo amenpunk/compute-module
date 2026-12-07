@@ -1,10 +1,10 @@
 output "public_ip" {
-  value       = "http://${aws_instance.public_ec2.public_ip}"
+  value       = "http://${aws_instance.web_public.public_ip}"
   description = "Public IP address of the EC2 instance"
 }
 
 output "public_dns" {
-  value       = "http://${aws_instance.public_ec2.public_dns}"
+  value       = "http://${aws_instance.web_public.public_dns}"
   description = "Public DNS of the EC2 instance"
 }
 
