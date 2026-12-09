@@ -35,11 +35,11 @@ Este repositorio consume el módulo remoto [`vpc-module`](https://github.com/ame
 
 > **Objetivo Certificación:** Reemplazar JSON estático por *data sources* tipados de IAM, validar entradas con `validation {}`, controlar el ciclo de vida con `lifecycle {}` y depurar con `TF_LOG`.
 
-- [ ] **Políticas tipadas con `data "aws_iam_policy_document"`:** Construir las políticas de confianza (*AssumeRole* para `ec2.amazonaws.com` y `lambda.amazonaws.com`) y de permisos usando bloques HCL `data "aws_iam_policy_document"` en lugar de `jsonencode()`.
-- [ ] **IAM Role + Instance Profile para EC2 (SSM):** Crear `aws_iam_role`, adjuntar `AmazonSSMManagedInstanceCore` con `aws_iam_role_policy_attachment`, envolverlo en `aws_iam_instance_profile` y asignarlo a las instancias EC2 para conectarte con `aws ssm start-session` sin depender de llaves SSH.
-- [ ] **Estructura reutilizable de roles por servicio:** Diseñar los roles base de mínimo privilegio que usarán los siguientes laboratorios (EC2 lectora de secretos y Lambda procesadora de eventos) restringiendo siempre el atributo `resources` a ARNs específicos (nunca `"*"` cuando el servicio soporte ARN).
-- [ ] **Validaciones de variables (`validation {}`):** Agregar en `variable.tf` un bloque `validation` (por ejemplo, validar con `can(cidrnetmask(var.admin_cidr))` que `admin_cidr` sea un CIDR válido, o restringir los tipos de instancia permitidos a `["t3.micro", "t3.small"]`).
-- [ ] **Meta-argumento `lifecycle`:** Probar `create_before_destroy = true` e `ignore_changes = [tags["LastChecked"]]` en una instancia, y practicar el diagnóstico de llamadas a la API activando `TF_LOG=INFO` y `TF_LOG_PATH=./terraform-debug.log` (ignorado en `.gitignore`).
+- [x] **Políticas tipadas con `data "aws_iam_policy_document"`:** Construir las políticas de confianza (*AssumeRole* para `ec2.amazonaws.com` y `lambda.amazonaws.com`) y de permisos usando bloques HCL `data "aws_iam_policy_document"` en lugar de `jsonencode()`.
+- [x] **IAM Role + Instance Profile para EC2 (SSM):** Crear `aws_iam_role`, adjuntar `AmazonSSMManagedInstanceCore` con `aws_iam_role_policy_attachment`, envolverlo en `aws_iam_instance_profile` y asignarlo a las instancias EC2 para conectarte con `aws ssm start-session` sin depender de llaves SSH.
+- [x] **Estructura reutilizable de roles por servicio:** Diseñar los roles base de mínimo privilegio que usarán los siguientes laboratorios (EC2 lectora de secretos y Lambda procesadora de eventos) restringiendo siempre el atributo `resources` a ARNs específicos (nunca `"*"` cuando el servicio soporte ARN).
+- [x] **Validaciones de variables (`validation {}`):** Agregar en `variable.tf` un bloque `validation` (por ejemplo, validar con `can(cidrnetmask(var.admin_cidr))` que `admin_cidr` sea un CIDR válido, o restringir los tipos de instancia permitidos a `["t3.micro", "t3.small"]`).
+- [x] **Meta-argumento `lifecycle`:** Probar `create_before_destroy = true` e `ignore_changes = [tags["LastChecked"]]` en una instancia, y practicar el diagnóstico de llamadas a la API activando `TF_LOG=INFO` y `TF_LOG_PATH=./terraform-debug.log` (ignorado en `.gitignore`).
 
 ---
 

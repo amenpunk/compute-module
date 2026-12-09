@@ -43,6 +43,7 @@ resource "aws_instance" "web_public" {
   instance_type               = "t3.micro"
   subnet_id                   = module.vpc.public_subnet[0]
   vpc_security_group_ids      = [module.vpc.public_sg]
+  iam_instance_profile        = aws_iam_instance_profile.ec2_instance_profile.name
   associate_public_ip_address = true
   user_data_replace_on_change = true
   key_name                    = aws_key_pair.lab_key.key_name
@@ -50,6 +51,8 @@ resource "aws_instance" "web_public" {
     Name = "Public EC2"
   }
   lifecycle {
+    create_before_destroy = false
+    ignore_changes        = [tags["LastChecked"]]
     replace_triggered_by = [
       aws_instance.private_ec2
     ]
@@ -79,6 +82,11 @@ resource "aws_instance" "private_ec2" {
   vpc_security_group_ids      = [module.vpc.private_sg]
   user_data_replace_on_change = true
   private_ip                  = "10.0.3.10"
+  lifecycle {
+    replace_triggered_by = [
+      aws_ssm_parameter.ssm_message
+    ]
+  }
   tags = {
     Name = "Private EC2"
   }

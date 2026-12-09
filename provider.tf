@@ -6,13 +6,13 @@ terraform {
       version = "~> 5.0"
     }
   }
-  backend "s3" {
-    bucket       = "terraform-ecc-labs"
-    key          = "compute-project/terraform.tfstate"
-    region       = "us-east-1"
-    encrypt      = true
-    use_lockfile = true
-  }
+  # backend "s3" {
+  #   bucket       = "terraform-ecc-labs"
+  #   key          = "compute-project/terraform.tfstate"
+  #   region       = "us-east-1"
+  #   encrypt      = true
+  #   use_lockfile = true
+  # }
 }
 
 provider "aws" {
