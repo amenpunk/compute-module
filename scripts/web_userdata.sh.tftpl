@@ -1,0 +1,149 @@
+#!/bin/bash
+set -euxo pipefail
+
+# 1. Instalar Nginx, cliente MySQL (mariadb105), jq y Ansible Core
+dnf install -y nginx mariadb105 jq ansible-core
+
+# 2. Configurar Nginx como reverse proxy hacia private_ec2:8080
+cat << 'CONF' > /etc/nginx/conf.d/proxy.conf
+server {
+  listen 80;
+  location / {
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_pass http://${private_ip}:8080;
+  }
+}
+CONF
+rm -f /etc/nginx/nginx.conf.default
+sed -i 's/listen       80;/listen       8081;/g' /etc/nginx/nginx.conf
+systemctl enable --now nginx
+
+# 3. Preparar directorio de Ansible en /home/ec2-user/ansible
+mkdir -p /home/ec2-user/ansible
+
+cat << 'CFG' > /home/ec2-user/ansible/ansible.cfg
+[defaults]
+inventory = ./inventory.ini
+host_key_checking = False
+CFG
+
+cat << 'INV' > /home/ec2-user/ansible/inventory.ini
+[db]
+${private_ip} ansible_user=ec2-user ansible_ssh_private_key_file=/home/ec2-user/.ssh/lab_ec2
+INV
+
+cat << 'PLAY' > /home/ec2-user/ansible/mysql.yml
+---
+- name: Instalar y configurar MariaDB en EC2 privada con Secrets Manager
+  hosts: db
+  become: true
+  tasks:
+    - name: Leer credenciales desde AWS Secrets Manager (en web_public)
+      ansible.builtin.command:
+        cmd: >-
+          aws secretsmanager get-secret-value
+          --secret-id ${secret_arn}
+          --region ${aws_region}
+          --query SecretString
+          --output text
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: secret_raw
+      no_log: true
+
+    - name: Parsear JSON del secreto
+      ansible.builtin.set_fact:
+        db_secret: "{{ secret_raw.stdout | from_json }}"
+      no_log: true
+
+    - name: Instalar MariaDB Server en private_ec2
+      ansible.builtin.dnf:
+        name: mariadb105-server
+        state: present
+
+    - name: Iniciar y habilitar servicio MariaDB
+      ansible.builtin.service:
+        name: mariadb
+        state: started
+        enabled: true
+
+    - name: Crear base de datos, usuario remoto y tabla de prueba
+      ansible.builtin.command:
+        cmd: mysql -u root
+        stdin: |
+          CREATE DATABASE IF NOT EXISTS `{{ db_secret.dbname }}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE USER IF NOT EXISTS '{{ db_secret.username }}'@'10.0.%' IDENTIFIED BY '{{ db_secret.password }}';
+          ALTER USER '{{ db_secret.username }}'@'10.0.%' IDENTIFIED BY '{{ db_secret.password }}';
+          GRANT ALL PRIVILEGES ON `{{ db_secret.dbname }}`.* TO '{{ db_secret.username }}'@'10.0.%';
+          CREATE USER IF NOT EXISTS '{{ db_secret.username }}'@'localhost' IDENTIFIED BY '{{ db_secret.password }}';
+          ALTER USER '{{ db_secret.username }}'@'localhost' IDENTIFIED BY '{{ db_secret.password }}';
+          GRANT ALL PRIVILEGES ON `{{ db_secret.dbname }}`.* TO '{{ db_secret.username }}'@'localhost';
+          FLUSH PRIVILEGES;
+          USE `{{ db_secret.dbname }}`;
+          CREATE TABLE IF NOT EXISTS demo_mensajes (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            origen VARCHAR(100) NOT NULL,
+            mensaje VARCHAR(255) NOT NULL,
+            creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+          );
+          INSERT INTO demo_mensajes (origen, mensaje)
+          SELECT 'Ansible (Playbook)', 'MariaDB instalado y configurado con Secrets Manager'
+          WHERE NOT EXISTS (SELECT 1 FROM demo_mensajes LIMIT 1);
+      no_log: true
+PLAY
+
+# 4. Crear scripts en web_public para consultar e insertar en MySQL leyendo Secrets Manager
+cat << 'CHK' > /home/ec2-user/check_db.sh
+#!/bin/bash
+set -euo pipefail
+
+SECRET_JSON=$(aws secretsmanager get-secret-value \
+  --secret-id "${secret_arn}" \
+  --region "${aws_region}" \
+  --query SecretString \
+  --output text)
+
+DB_USER=$(echo "$SECRET_JSON" | jq -r '.username')
+DB_PASS=$(echo "$SECRET_JSON" | jq -r '.password')
+DB_HOST=$(echo "$SECRET_JSON" | jq -r '.hostname')
+DB_PORT=$(echo "$SECRET_JSON" | jq -r '.port')
+DB_NAME=$(echo "$SECRET_JSON" | jq -r '.dbname')
+
+echo "Consultando registros en $DB_HOST:$DB_PORT/$DB_NAME como $DB_USER..."
+MYSQL_PWD="$DB_PASS" mysql --default-character-set=utf8mb4 -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" \
+  -e "SELECT id, origen, mensaje, creado_en FROM demo_mensajes ORDER BY id DESC;"
+CHK
+
+cat << 'INS' > /home/ec2-user/insert_db.sh
+#!/bin/bash
+set -euo pipefail
+
+MSG="$*"
+if [ -z "$MSG" ]; then
+  echo "Uso: ~/insert_db.sh \"Tu mensaje aqui\""
+  exit 1
+fi
+
+SECRET_JSON=$(aws secretsmanager get-secret-value \
+  --secret-id "${secret_arn}" \
+  --region "${aws_region}" \
+  --query SecretString \
+  --output text)
+
+DB_USER=$(echo "$SECRET_JSON" | jq -r '.username')
+DB_PASS=$(echo "$SECRET_JSON" | jq -r '.password')
+DB_HOST=$(echo "$SECRET_JSON" | jq -r '.hostname')
+DB_PORT=$(echo "$SECRET_JSON" | jq -r '.port')
+DB_NAME=$(echo "$SECRET_JSON" | jq -r '.dbname')
+
+MSG_HEX=$(printf '%s' "$MSG" | od -An -tx1 | tr -d ' \n')
+MYSQL_PWD="$DB_PASS" mysql --default-character-set=utf8mb4 -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" \
+  -e "INSERT INTO demo_mensajes (origen, mensaje) VALUES ('CLI (web_public)', UNHEX('$MSG_HEX'));"
+
+echo "Registro insertado en MariaDB! Recarga Nginx en tu navegador para verlo en la tabla."
+INS
+
+chmod +x /home/ec2-user/check_db.sh /home/ec2-user/insert_db.sh
+chown -R ec2-user:ec2-user /home/ec2-user/ansible /home/ec2-user/check_db.sh /home/ec2-user/insert_db.sh

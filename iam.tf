@@ -29,6 +29,19 @@ data "aws_iam_policy_document" "ec2_ssm_params" {
   }
 }
 
+data "aws_iam_policy_document" "ec2_secrets_read" {
+  statement {
+    sid    = "AllowDBSecretRead"
+    effect = "Allow"
+    actions = [
+      "secretsmanager:GetSecretValue",
+    ]
+    resources = [
+      aws_secretsmanager_secret.db_credentials.arn,
+    ]
+  }
+}
+
 data "aws_iam_policy_document" "lambda_asume_role" {
   statement {
     sid    = "AllowLambdaToAssumeRole"
@@ -61,6 +74,13 @@ resource "aws_iam_role_policy" "ec2_ssm_params_policy" {
   name   = "ec2-ssm-parameter-read"
   role   = aws_iam_role.ec2_exec_role.id
   policy = data.aws_iam_policy_document.ec2_ssm_params.json
+}
+
+
+resource "aws_iam_role_policy" "ec2_secrets_read_policy" {
+  name   = "ec2-db-secret-read"
+  role   = aws_iam_role.ec2_exec_role.id
+  policy = data.aws_iam_policy_document.ec2_secrets_read.json
 }
 
 resource "aws_iam_role_policy_attachment" "ssm_role_attach" {

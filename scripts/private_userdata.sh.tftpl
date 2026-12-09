@@ -1,0 +1,207 @@
+#!/bin/bash
+set -euxo pipefail
+
+mkdir -p /opt/app
+
+cat << 'PY' > /opt/app/server.py
+#!/usr/bin/env python3
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import html
+import json
+import os
+import shutil
+import socket
+import subprocess
+import urllib.parse
+
+SECRET_ARN = "${secret_arn}"
+AWS_REGION = "${aws_region}"
+HOSTNAME = socket.getfqdn()
+
+
+def get_db_secret():
+    res = subprocess.run(
+        [
+            "aws", "secretsmanager", "get-secret-value",
+            "--secret-id", SECRET_ARN,
+            "--region", AWS_REGION,
+            "--query", "SecretString",
+            "--output", "text",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"Error leyendo Secrets Manager: {res.stderr.strip()}")
+    return json.loads(res.stdout)
+
+
+def run_sql(secret, sql, fetch_rows=False):
+    if not shutil.which("mysql"):
+        raise RuntimeError(
+            "MariaDB aun no esta instalado en private_ec2. "
+            "Ejecuta 'cd ~/ansible && ansible-playbook mysql.yml' desde web_public y recarga (F5)."
+        )
+    env = os.environ.copy()
+    env["MYSQL_PWD"] = str(secret["password"])
+    cmd = [
+        "mysql",
+        "--batch",
+        "--raw",
+        "--skip-column-names",
+        "--default-character-set=utf8mb4",
+        "-h", str(secret["hostname"]),
+        "-P", str(secret["port"]),
+        "-u", str(secret["username"]),
+        str(secret["dbname"]),
+        "-e", sql,
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=10)
+    if res.returncode != 0:
+        raise RuntimeError(f"Error consultando MariaDB: {res.stderr.strip()}")
+    if not fetch_rows:
+        return []
+    rows = []
+    for line in res.stdout.splitlines():
+        if line.strip():
+            parts = line.split("\t")
+            while len(parts) < 4:
+                parts.append("")
+            rows.append(parts[:4])
+    return rows
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        error_msg = None
+        rows = []
+        db_info = ""
+        try:
+            secret = get_db_secret()
+            db_info = f"{secret['username']}@{secret['hostname']}:{secret['port']}/{secret['dbname']}"
+            rows = run_sql(
+                secret,
+                "SELECT id, origen, mensaje, creado_en FROM demo_mensajes ORDER BY id DESC;",
+                fetch_rows=True,
+            )
+        except Exception as exc:
+            error_msg = str(exc)
+
+        table_rows = ""
+        for r_id, origen, mensaje, creado_en in rows:
+            table_rows += (
+                "<tr>"
+                f"<td>{html.escape(r_id)}</td>"
+                f"<td><span class='badge'>{html.escape(origen)}</span></td>"
+                f"<td>{html.escape(mensaje)}</td>"
+                f"<td>{html.escape(creado_en)}</td>"
+                "</tr>"
+            )
+        if not table_rows and not error_msg:
+            table_rows = "<tr><td colspan='4'>Sin registros todavia.</td></tr>"
+
+        status_box = ""
+        if error_msg:
+            status_box = f"<div class='warn'><strong>Estado pendiente:</strong> {html.escape(error_msg)}</div>"
+        else:
+            status_box = (
+                f"<div class='ok'>Conectado a MariaDB via AWS Secrets Manager "
+                f"(<code>{html.escape(db_info)}</code>)</div>"
+            )
+
+        page = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Lab 2 - Nginx + EC2 Privada + Secrets Manager + MariaDB</title>
+  <style>
+    body {{ font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; background: #f8fafc; color: #0f172a; }}
+    .card {{ background: #fff; border-radius: 10px; padding: 1.5rem; box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 1.25rem; }}
+    h1 {{ margin-top: 0; font-size: 1.4rem; }}
+    .ok {{ background: #dcfce7; color: #166534; padding: 0.75rem 1rem; border-radius: 6px; margin-bottom: 1rem; }}
+    .warn {{ background: #fef9c3; color: #854d0e; padding: 0.75rem 1rem; border-radius: 6px; margin-bottom: 1rem; }}
+    table {{ width: 100%; border-collapse: collapse; margin-top: 0.75rem; }}
+    th, td {{ text-align: left; padding: 0.65rem 0.75rem; border-bottom: 1px solid #e2e8f0; }}
+    th {{ background: #f1f5f9; font-size: 0.85rem; text-transform: uppercase; color: #475569; }}
+    .badge {{ background: #e0f2fe; color: #0369a1; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.85rem; }}
+    form {{ display: flex; gap: 0.5rem; margin-top: 0.5rem; }}
+    input[type=text] {{ flex: 1; padding: 0.55rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 6px; }}
+    button {{ background: #2563eb; color: #fff; border: none; padding: 0.55rem 1rem; border-radius: 6px; cursor: pointer; font-weight: 600; }}
+    code {{ background: #f1f5f9; padding: 0.15rem 0.35rem; border-radius: 4px; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Registros en MariaDB Privado (servido por <code>{html.escape(HOSTNAME)}</code> detras de Nginx)</h1>
+    {status_box}
+    <form method="POST" action="/">
+      <input type="text" name="mensaje" placeholder="Escribe un nuevo registro para insertar en MariaDB..." required maxlength="200">
+      <button type="submit">Insertar registro</button>
+    </form>
+  </div>
+  <div class="card">
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Origen</th><th>Mensaje</th><th>Fecha (UTC)</th></tr>
+      </thead>
+      <tbody>
+        {table_rows}
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>"""
+
+        body = page.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        raw_data = self.rfile.read(length).decode("utf-8", errors="replace")
+        params = urllib.parse.parse_qs(raw_data)
+        mensaje = params.get("mensaje", [""])[0].strip()[:200]
+        if mensaje:
+            try:
+                secret = get_db_secret()
+                origen_hex = "Web (Nginx -> Private EC2)".encode("utf-8").hex()
+                msg_hex = mensaje.encode("utf-8").hex()
+                run_sql(
+                    secret,
+                    f"INSERT INTO demo_mensajes (origen, mensaje) VALUES (UNHEX('{origen_hex}'), UNHEX('{msg_hex}'));",
+                )
+            except Exception:
+                pass
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.end_headers()
+
+
+if __name__ == "__main__":
+    HTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+PY
+
+chmod +x /opt/app/server.py
+
+cat << 'SVC' > /etc/systemd/system/lab-webapp.service
+[Unit]
+Description=Lab Private WebApp connected to MariaDB via Secrets Manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/app/server.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+SVC
+
+systemctl daemon-reload
+systemctl enable --now lab-webapp.service
